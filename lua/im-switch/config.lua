@@ -1,0 +1,95 @@
+-- im-switch.config - 默认配置与校验
+-- 所有项都可在 setup({ ... }) 里覆盖；未覆盖的用这里的默认值。
+
+local M = {}
+
+-- 平台探测：Neovim 下 os_name 更可靠，退回 vim.fn.has
+local function detect_os()
+  local ok, name = pcall(vim.uv.os_uname)
+  if ok and name and name.sysname then
+    local s = name.sysname:lower()
+    if s:find("windows") or s:find("mingw") or s:find("cygwin") then
+      return "windows"
+    elseif s:find("darwin") then
+      return "mac"
+    elseif s:find("linux") then
+      return "linux"
+    end
+  end
+  -- 兜底（老版本 Neovim）
+  if vim.fn.has("win32") == 1 or vim.fn.has("win64") == 1 then
+    return "windows"
+  elseif vim.fn.has("macunix") == 1 then
+    return "mac"
+  end
+  return "linux"
+end
+
+M.os = detect_os()
+
+-- 各平台默认输入法/输入源标识
+-- Windows: locale id（1033 = US Keyboard, 2052 = 微软拼音）
+-- macOS:   im-select 的 input source id
+-- Linux:   见 backend/linux.lua（fcitx5 / ibus），en/zh 这里给占位
+local DEFAULT_IDS = {
+  windows = { en = "1033", zh = "2052" },
+  mac = {
+    en = "com.apple.keylayout.ABC",
+    zh = "com.apple.inputmethod.SCIM.ITABC",
+  },
+  linux = { en = "", zh = "" }, -- 需用户按自己输入法填写
+}
+
+--- 处理后的配置
+---@class im-switch.Options
+---@field os string
+---@field en string
+---@field zh string
+---@field im_select string
+---@field on_enter boolean
+---@field on_leave boolean
+---@field on_search boolean
+---@field on_exit boolean
+M.options = {
+  os = M.os,
+  en = DEFAULT_IDS[M.os].en,
+  zh = DEFAULT_IDS[M.os].zh,
+  im_select = "im-select",
+  on_enter = true,
+  on_leave = true,
+  on_search = true,
+  on_exit = true,
+}
+
+--- 用用户配置覆盖默认值（只接受已知键，避免拼错静默失效）
+---@param opts table|nil
+---@return im-switch.Options
+function M.setup(opts)
+  opts = opts or {}
+  for k, v in pairs(opts) do
+    if M.options[k] ~= nil then
+      M.options[k] = v
+    else
+      vim.notify(
+        ("[im-switch] 未知配置项: %s"):format(k),
+        vim.log.levels.WARN
+      )
+    end
+  end
+  return M.options
+end
+
+--- en/zh 别名展开成实际输入法标识；其他值原样透传
+---@param target string
+---@return string
+function M.resolve(target)
+  local t = target:lower()
+  if t == "en" then
+    return M.options.en
+  elseif t == "zh" then
+    return M.options.zh
+  end
+  return target
+end
+
+return M

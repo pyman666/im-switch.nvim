@@ -1,0 +1,176 @@
+-- im-switch.init - 核心调度逻辑
+--
+-- Windows: Lua FFI 直接 PostMessageW 切输入法（免 Python）
+-- macOS:   im-select CLI 切输入源
+-- 两条路径都非阻塞，Neovim 全程不等待。
+--
+-- 设计底线（同原版两条，不可妥协）：
+--   1. 按 Esc 之后必须是英文输入法——normal 模式键位不能被中文候选词吃掉
+--   2. Neovim 全程不卡顿——切换只能走非阻塞路径，不能同步等 IME 响应
+
+local M = {}
+local config = require("im-switch.config")
+
+local backend ---@type table
+
+--- 按平台加载对应后端
+local function load_backend()
+  if config.options.os == "windows" then
+    return require("im-switch.backend.windows")
+  elseif config.options.os == "mac" then
+    return require("im-switch.backend.mac")
+  end
+  return nil
+end
+
+--- 切换输入法。target 可以是 en/zh 别名或平台原始标识。
+--- 默认非阻塞（异步）；Windows 走 FFI 本就瞬发，mac 走后台 job。
+---@param target string
+local function switch(target)
+  if not backend then
+    return
+  end
+  local id = config.resolve(target)
+  backend.switch(id)
+end
+
+--- 查询当前输入法（同步），返回可读字符串；失败返回 nil。
+---@return string|nil
+local function get_current()
+  if not backend or not backend.get then
+    return nil
+  end
+  return backend.get()
+end
+
+--- 同步切回（退出时用，确保 Neovim 结束前生效）。
+--- Windows FFI 瞬发本就同步；mac 走同步 im-select。
+---@param target string
+local function switch_sync(target)
+  if not backend then
+    return
+  end
+  local id = config.resolve(target)
+  if backend.switch_sync then
+    backend.switch_sync(id)
+  else
+    backend.switch(id)
+  end
+end
+
+--- 搜索命令行状态机。
+--- 进入 / 或 ? 时切中文，离开时切回英文。用状态机而非依赖 v:event.cmdtype
+--- 在 CmdlineLeave 时的值——离开时只看状态，保证回车或 Esc 都必定切回英文
+---（normal 模式键位底线）。
+local in_search = false
+
+--- 安装 autocmd（等价原版的 augroup）
+local function setup_autocmds()
+  local group = vim.api.nvim_create_augroup("ImSwitch", { clear = true })
+
+  vim.api.nvim_create_autocmd("InsertLeave", {
+    group = group,
+    callback = function()
+      if config.options.on_leave then
+        switch("en")
+      end
+    end,
+  })
+
+  vim.api.nvim_create_autocmd("InsertEnter", {
+    group = group,
+    callback = function()
+      if config.options.on_enter then
+        switch("zh")
+      end
+    end,
+  })
+
+  vim.api.nvim_create_autocmd("CmdlineEnter", {
+    group = group,
+    callback = function(ev)
+      if not config.options.on_search then
+        return
+      end
+      local cmdtype = ev.data and ev.data.cmdtype or ""
+      if cmdtype ~= "/" and cmdtype ~= "?" then
+        return
+      end
+      in_search = true
+      switch("zh")
+    end,
+  })
+
+  vim.api.nvim_create_autocmd("CmdlineLeave", {
+    group = group,
+    callback = function()
+      if not in_search then
+        return
+      end
+      in_search = false
+      switch("en")
+    end,
+  })
+
+  -- 退出时切回中文。Windows 的 FFI PostMessageW 瞬发、天然同步；
+  -- mac 走同步 im-select，确保命令在 Neovim 结束前跑完。
+  vim.api.nvim_create_autocmd("VimLeavePre", {
+    group = group,
+    callback = function()
+      if config.options.on_exit then
+        switch_sync("zh")
+      end
+    end,
+  })
+end
+
+--- 插件入口。重复调用安全（autocmd 用 clear=true 幂等）。
+---@param opts table|nil
+function M.setup(opts)
+  config.setup(opts)
+
+  if config.options.os == "linux" then
+    vim.notify(
+      "[im-switch] 暂未内置 Linux 后端（可参考 backend/linux.lua 自行接 fcitx5/ibus）",
+      vim.log.levels.WARN
+    )
+    backend = nil
+    return
+  end
+
+  backend = load_backend()
+  if not backend then
+    vim.notify(
+      ("[im-switch] 不支持的平台: %s"):format(config.options.os),
+      vim.log.levels.ERROR
+    )
+    return
+  end
+
+  setup_autocmds()
+end
+
+--- :IMSwitch 命令实现。切换；target 为 get 时同步查询并显示。
+---@param target string
+function M.command(target)
+  if not backend then
+    return
+  end
+  if target:lower() == "get" then
+    local cur = get_current()
+    vim.notify(
+      ("[im-switch] 当前输入法: %s"):format(tostring(cur)),
+      vim.log.levels.INFO
+    )
+    return
+  end
+  switch(target)
+end
+
+--- 命令行补全
+---@return string[]
+function M.complete()
+  return { "en", "zh", "get" }
+end
+
+return M

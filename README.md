@@ -1,1 +1,158 @@
-# nvim-im-switch
+# nvim-im-switch.nvim
+
+> 在 Neovim 里进出插入模式时，自动、非阻塞地切换 Windows / macOS 输入法。
+> 按 `Esc` 切到英文，进入插入模式切回中文，退出 Neovim 时恢复中文。
+
+这是 [vim-im-switch](https://github.com/pyman666/vim-im-switch) 的 **Neovim 原生 Lua 版**：
+Windows 端不再依赖 Python——改用 **Lua FFI 直接调 `user32`**，在进程内瞬发切换。
+
+## 与 vim-im-switch 的区别
+
+| | vim-im-switch | nvim-im-switch.nvim |
+| --- | --- | --- |
+| 语言 | Vimscript + Python | 纯 Lua |
+| Windows 后端 | `python` 子进程 + ctypes | **Lua FFI 直接调 `PostMessageW`** |
+| Windows 依赖 | Python 3 | **无**（Neovim 自带 FFI） |
+| macOS 后端 | `im-select` CLI | `im-select` CLI（相同） |
+| 切换开销 | 脚本启动 ~60ms | FFI 调用 ~0ms |
+
+两者共用同一套设计底线和输入法切换原理，只是把 Python 那层换成了进程内 FFI。
+
+## 为什么更快 / 免依赖
+
+Windows 端切换靠对前台窗口投递 `WM_INPUTLANGCHANGEREQUEST`，`PostMessageW` 本身
+瞬发（~0ms）且非阻塞。原版要起一个 Python 子进程去发这条消息（启动 ~60ms）；
+本插件用 Neovim 的 Lua FFI **在 Neovim 进程内直接调** `PostMessageW`，
+省掉子进程启动开销，也不再需要装 Python。
+
+## 设计底线（两条不可妥协）
+
+1. **按 `Esc` 之后必须是英文输入法**——normal 模式的 `h/j/k/l`、`w`、`f` 等键位不能被中文候选词吃掉。
+2. **Neovim 全程不卡顿**——切换只能走非阻塞路径（FFI 瞬发 / `vim.system` 后台），不同步等 IME 响应。
+
+## 效果
+
+- 按 `Esc`（离开插入模式）→ 切到英文输入法
+- 进入插入模式 → 切回中文输入法
+- 按 `/` 或 `?` 进入搜索 → 切到中文，**可直接输入中文搜索词**；回车或 `Esc` 离开 → 切回英文
+- 退出 Neovim（`:q`）→ 恢复中文输入法
+- 全程不卡、不花屏
+
+## 安装
+
+### 前提
+
+- **Neovim 0.8+**（用了 `vim.uv` / `vim.system`，越新越好）
+- **Windows**：无需任何外部依赖（FFI 内置）
+- **macOS**：装 [im-select](https://github.com/daipeihust/im-select)：
+
+```sh
+# Homebrew
+brew tap daipeihust/tap && brew install im-select
+
+# 或直接下载预编译二进制（Intel Mac）
+curl -Ls https://raw.githubusercontent.com/daipeihust/im-select/master/macOS/out/intel/im-select \
+  -o "$HOME/.local/bin/im-select" && chmod +x "$HOME/.local/bin/im-select"
+# Apple Silicon 把上面的 intel 换成 apple
+```
+
+### lazy.nvim（推荐）
+
+```lua
+{
+  "pyman666/nvim-im-switch.nvim",
+  config = function()
+    require("im-switch").setup({})
+  end,
+}
+```
+
+默认配置（Windows: US Keyboard + 微软拼音；macOS: ABC + 简体拼音）通常不用改。
+
+### packer.nvim
+
+```lua
+use {
+  "pyman666/nvim-im-switch.nvim",
+  config = function() require("im-switch").setup({}) end,
+}
+```
+
+## 配置
+
+默认行为通常不用改。需要调整时在 `setup` 里覆盖（**只接受已知键**，拼错会告警）：
+
+```lua
+require("im-switch").setup({
+  -- 英文 / 中文输入法标识。可用 en/zh 别名，也可直接写平台标识
+  -- Windows（locale id）:
+  en = "1033",   -- US Keyboard
+  zh = "2052",   -- 微软拼音
+  -- macOS（input source id）:
+  -- en = "com.apple.keylayout.ABC",
+  -- zh = "com.apple.inputmethod.SCIM.ITABC",
+
+  -- macOS 下 im-select 的路径（默认 'im-select'，从 PATH 找）
+  -- im_select = vim.fn.expand("$HOME/.local/bin/im-select"),
+
+  -- 是否自动切换（默认都开）
+  on_enter  = true,  -- 进入插入模式 -> 中文
+  on_leave  = true,  -- 离开插入模式 -> 英文
+  on_search = true,  -- / 和 ? 搜索时 -> 中文，离开 -> 英文
+  on_exit   = true,  -- 退出 Neovim -> 中文（恢复，避免留在英文）
+})
+```
+
+如果主要写英文代码、不想进插入模式自动切中文：
+
+```lua
+require("im-switch").setup({ on_enter = false })
+```
+
+## 手动命令
+
+```vim
+:IMSwitch en    " 切英文
+:IMSwitch zh    " 切中文
+:IMSwitch 1033  " Windows: 用 locale id
+:IMSwitch com.apple.keylayout.ABC  " macOS: 用 input source id
+:IMSwitch get   " 查询当前输入法并显示在消息栏
+```
+
+## 怎么查自己的 locale id（Windows）
+
+本插件就能查——切到你想要判断的输入法后运行 `:IMSwitch get`，消息栏会显示当前
+locale id。常见值：`1033` = US Keyboard（英文），`2052` = 微软拼音（简体中文）。
+
+## 工作原理
+
+```
+InsertLeave / InsertEnter (Neovim autocmd)
+        │
+        ▼  非阻塞调度（FFI 瞬发 / vim.system 后台）
+   ┌────────────────────────┬──────────────────────────┐
+   │ Windows                │ macOS                    │
+   │ Lua FFI -> user32      │ im-select <input-source> │
+   │ PostMessageW           │ TISSelectInputSource     │
+   │ WM_INPUTLANGCHANGEREQUEST│ 切换当前 App 的输入源   │
+   └────────────────────────┴──────────────────────────┘
+        │
+        ▼
+   输入法切换完成（Neovim 全程不卡）
+```
+
+两个平台的关键点相同：切的是**输入法/输入源本身**，不是 IME 的内部模式。
+Windows 用 `WM_INPUTLANGCHANGEREQUEST`，macOS 用 `TISSelectInputSource`；
+「切模式」那条路（`IMC_SETCONVERSIONMODE` / 模拟切换键）慢且不稳，所以都不走。
+
+## 已知限制
+
+- **`f{char}` / `t{char}` / `r{char}` 这类 normal 模式单字符命令无法直接输入中文**：按 `Esc` 之后输入法必须是英文（设计底线第 1 条），两者冲突。搜中文字符请用 `/`（已自动切中文）；要跳到某个中文字符，可 `yl` 复制后 `/<C-r>"` 搜索。
+- 只内置 Windows / macOS；Linux 可参考 `lua/im-switch/backend/` 自行接 `fcitx5` / `ibus`（同样的非阻塞思路）
+- 切换作用于「当前前台 App」，切到 Neovim 之外时 autocmd 不触发（没焦点就没有 InsertLeave）
+- 两个平台都需要两种输入法/输入源都启用（Windows: US Keyboard + 微软拼音；macOS: ABC + 简体拼音）
+- 仅支持 Neovim（Vim 8 用户请用 [vim-im-switch](https://github.com/pyman666/vim-im-switch)）
+
+## License
+
+MIT
