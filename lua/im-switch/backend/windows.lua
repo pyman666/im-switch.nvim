@@ -4,6 +4,10 @@
 -- PostMessageW 本身瞬发（~0ms）且非阻塞，所以可以直接在主线程调用，
 -- 不需要像 Python 版那样起子进程（省掉 ~60ms 启动开销和 Python 依赖）。
 --
+-- wParam/lParam 声明成 uintptr_t（Windows 官方 UINT_PTR/LPARAM 即此类型）：
+-- 整数型让 FFI 在传字符串时立即报类型错，而不是静默当地址——
+-- 从根上杜绝 cast(void*, "1033") 被当内存地址的那类 bug。
+--
 -- 为什么不切「微软拼音的中英文模式」(IMC_SETCONVERSIONMODE)？
 -- 那条路走 SendMessage，微软拼音响应慢且不稳（0.2~10 秒）；
 -- 直接切「输入法」本身则快得多。
@@ -14,7 +18,7 @@ ffi.cdef([[
   void* GetForegroundWindow(void);
   int GetWindowThreadProcessId(void* hWnd, uint32_t* lpdwProcessId);
   void* GetKeyboardLayout(uint32_t idThread);
-  int PostMessageW(void* hWnd, unsigned int Msg, void* wParam, void* lParam);
+  int PostMessageW(void* hWnd, unsigned int Msg, uintptr_t wParam, uintptr_t lParam);
 ]])
 
 local user32 = ffi.load("user32")
@@ -24,28 +28,15 @@ local WM_INPUTLANGCHANGEREQUEST = 0x0050
 local M = {}
 
 --- 切到指定 locale id。返回 true 表示请求已投递（不对 IME 响应做等待）。
----@param lang_id number|string locale id，如 1033 / 2052（可传字符串，内部转数字）
+---@param lang_id number locale id，如 1033 / 2052
 ---@return boolean
 function M.switch(lang_id)
   local hwnd = user32.GetForegroundWindow()
   if hwnd == nil then
     return false
   end
-  -- 关键：ffi.cast("void*", x) 的 x 必须是数字，若传字符串会被当成「内存地址」
-  -- 而非 locale id（实测 cast("void*", "1033") 得到的是字符串的地址
-  -- 0x023f412a32c0，不是 1033），导致切换投递垃圾值、无效。
-  -- config 可能传字符串（如 "1033"），这里统一转成数字。
-  lang_id = tonumber(lang_id)
-  if lang_id == nil then
-    return false
-  end
-  -- Windows 消息的 wParam/lParam 按指针宽度传，用 cast 避免截断
-  user32.PostMessageW(
-    hwnd,
-    WM_INPUTLANGCHANGEREQUEST,
-    ffi.cast("void*", 0),
-    ffi.cast("void*", lang_id)
-  )
+  -- uintptr_t 参数直接传整数，无需 cast；传字符串会被 FFI 立即报类型错
+  user32.PostMessageW(hwnd, WM_INPUTLANGCHANGEREQUEST, 0, lang_id)
   return true
 end
 

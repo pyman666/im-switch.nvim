@@ -28,11 +28,11 @@ end
 M.os = detect_os()
 
 -- 各平台默认输入法/输入源标识
--- Windows: locale id（1033 = US Keyboard, 2052 = 微软拼音）
--- macOS:   im-select 的 input source id
+-- Windows: locale id（1033 = US Keyboard, 2052 = 微软拼音）——存数字，供 FFI 直接传 uintptr_t
+-- macOS:   im-select 的 input source id（字符串）
 -- Linux:   见 backend/linux.lua（fcitx5 / ibus），en/zh 这里给占位
 local DEFAULT_IDS = {
-  windows = { en = "1033", zh = "2052" },
+  windows = { en = 1033, zh = 2052 },
   mac = {
     en = "com.apple.keylayout.ABC",
     zh = "com.apple.inputmethod.SCIM.ITABC",
@@ -80,16 +80,26 @@ function M.setup(opts)
 end
 
 --- en/zh 别名展开成实际输入法标识；其他值原样透传
+--- Windows 返回数字 locale id（供 FFI uintptr_t 直接用），mac 返回字符串 input source id
 ---@param target string
----@return string
+---@return string|number
 function M.resolve(target)
   local t = target:lower()
+  local id
   if t == "en" then
-    return M.options.en
+    id = M.options.en
   elseif t == "zh" then
-    return M.options.zh
+    id = M.options.zh
+  else
+    return target
   end
-  return target
+  -- Windows 的 locale id 必须是数字：用户可能写成字符串 "1033"（默认或 setup 覆盖），
+  -- 而 windows 后端用 uintptr_t 参数，传字符串会被 FFI 立即报类型错。
+  -- 这里统一 tonumber；mac 的 input source id 是非数字字符串，tonumber 返回 nil，原样保留。
+  if M.options.os == "windows" then
+    return tonumber(id) or id
+  end
+  return id
 end
 
 return M
