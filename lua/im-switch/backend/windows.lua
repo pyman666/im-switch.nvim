@@ -28,9 +28,17 @@ local WM_INPUTLANGCHANGEREQUEST = 0x0050
 local M = {}
 
 --- 切到指定 locale id。返回 true 表示请求已投递（不对 IME 响应做等待）。
----@param lang_id number locale id，如 1033 / 2052
+---@param lang_id number|string locale id，如 1033 / 2052
 ---@return boolean
 function M.switch(lang_id)
+  -- 边界转换：:IMSwitch 1033 的 opts.args 永远是字符串，原始 id 绕过 config 层
+  -- 的 resolve()，会以字符串到达这里。uintptr_t 参数遇到字符串会 fail-fast 报错，
+  -- 所以先把「字符串数字」转成真数字。真非法值（如 "abc"）tonumber 得 nil，
+  -- 仍会被 FFI 拦下（fail-fast 不变）。
+  lang_id = tonumber(lang_id)
+  if not lang_id then
+    return false
+  end
   local hwnd = user32.GetForegroundWindow()
   if hwnd == nil then
     return false
