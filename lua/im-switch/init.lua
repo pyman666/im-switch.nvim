@@ -9,6 +9,9 @@
 --   2. Neovim 全程不卡顿——切换只能走非阻塞路径，不能同步等 IME 响应
 
 local M = {}
+
+M._VERSION = "1.0.0"
+
 local config = require("im-switch.config")
 
 local backend ---@type table
@@ -150,9 +153,20 @@ function M.setup(opts)
   setup_autocmds()
 end
 
---- :IMSwitch 命令实现。切换；target 为 get 时同步查询并显示。
+--- :IMSwitch 命令实现。
+--- version: 任何时候可查（不依赖 backend）。
+--- get: 同步查询当前输入法。
+--- 其他: 切换输入法。
 ---@param target string
 function M.command(target)
+  if target:lower() == "version" then
+    vim.notify(
+      ("[im-switch] nvim-im-switch.nvim v%s"):format(M._VERSION),
+      vim.log.levels.INFO
+    )
+    return
+  end
+
   if not backend then
     return
   end
@@ -170,7 +184,7 @@ end
 --- 命令行补全
 ---@return string[]
 function M.complete()
-  return { "en", "zh", "get" }
+  return { "en", "zh", "get", "version" }
 end
 
 return M
