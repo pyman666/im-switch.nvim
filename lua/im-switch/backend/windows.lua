@@ -24,11 +24,19 @@ local WM_INPUTLANGCHANGEREQUEST = 0x0050
 local M = {}
 
 --- 切到指定 locale id。返回 true 表示请求已投递（不对 IME 响应做等待）。
----@param lang_id number locale id，如 1033 / 2052
+---@param lang_id number|string locale id，如 1033 / 2052（可传字符串，内部转数字）
 ---@return boolean
 function M.switch(lang_id)
   local hwnd = user32.GetForegroundWindow()
   if hwnd == nil then
+    return false
+  end
+  -- 关键：ffi.cast("void*", x) 的 x 必须是数字，若传字符串会被当成「内存地址」
+  -- 而非 locale id（实测 cast("void*", "1033") 得到的是字符串的地址
+  -- 0x023f412a32c0，不是 1033），导致切换投递垃圾值、无效。
+  -- config 可能传字符串（如 "1033"），这里统一转成数字。
+  lang_id = tonumber(lang_id)
+  if lang_id == nil then
     return false
   end
   -- Windows 消息的 wParam/lParam 按指针宽度传，用 cast 避免截断
