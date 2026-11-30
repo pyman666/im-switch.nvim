@@ -30,7 +30,7 @@ Windows 端切换靠对前台窗口投递 `WM_INPUTLANGCHANGEREQUEST`，`PostMes
 ## 设计底线（两条不可妥协）
 
 1. **按 `Esc` 之后必须是英文输入法**——normal 模式的 `h/j/k/l`、`w`、`f` 等键位不能被中文候选词吃掉。
-2. **Neovim 全程不卡顿**——切换只能走非阻塞路径（FFI 瞬发 / `vim.system` 后台），不同步等 IME 响应。
+2. **Neovim 全程不卡顿**——常规切换走非阻塞路径（FFI 瞬发 / `vim.system` 后台），不同步等 IME 响应；唯一例外是退出 Neovim 时 macOS 会同步执行一次 `im-select`，确保输入法在进程结束前切回（Windows 仍是瞬发 FFI 投递）。
 
 ## 效果
 
@@ -133,7 +133,7 @@ locale id。常见值：`1033` = US Keyboard（英文），`2052` = 微软拼音
 ```
 InsertLeave / InsertEnter (Neovim autocmd)
         │
-        ▼  非阻塞调度（FFI 瞬发 / vim.system 后台）
+        ▼  常规：非阻塞调度（FFI 瞬发 / vim.system 后台）
    ┌────────────────────────┬──────────────────────────┐
    │ Windows                │ macOS                    │
    │ Lua FFI -> user32      │ im-select <input-source> │
@@ -149,10 +149,12 @@ InsertLeave / InsertEnter (Neovim autocmd)
 Windows 用 `WM_INPUTLANGCHANGEREQUEST`，macOS 用 `TISSelectInputSource`；
 「切模式」那条路（`IMC_SETCONVERSIONMODE` / 模拟切换键）慢且不稳，所以都不走。
 
+> 退出时的例外：`VimLeavePre` 上 macOS 走同步 `im-select`（`vim.fn.system`），确保进程结束前切回中文；Windows 仍走瞬发 FFI 投递，不等 IME 响应。
+
 ## 已知限制
 
 - **`f{char}` / `t{char}` / `r{char}` 这类 normal 模式单字符命令无法直接输入中文**：按 `Esc` 之后输入法必须是英文（设计底线第 1 条），两者冲突。搜中文字符请用 `/`（已自动切中文）；要跳到某个中文字符，可 `yl` 复制后 `/<C-r>"` 搜索。
-- 只内置 Windows / macOS；Linux 可参考 `lua/im-switch/backend/` 自行接 `fcitx5` / `ibus`（同样的非阻塞思路）
+- 只内置 Windows / macOS；Linux 下插件会**静默禁用**（不注册 `:IMSwitch`、不装 autocmd、也不弹提示），可参考 `lua/im-switch/backend/` 自行接 `fcitx5` / `ibus`（同样的非阻塞思路）
 - 切换作用于「当前前台 App」，切到 Neovim 之外时 autocmd 不触发（没焦点就没有 InsertLeave）
 - 两个平台都需要两种输入法/输入源都启用（Windows: US Keyboard + 微软拼音；macOS: ABC + 简体拼音）
 - 仅支持 Neovim（Vim 8 用户请用 [vim-im-switch](https://github.com/pyman666/vim-im-switch)）
@@ -160,6 +162,7 @@ Windows 用 `WM_INPUTLANGCHANGEREQUEST`，macOS 用 `TISSelectInputSource`；
 ## 更新记录
 
 - **1.0.0**：首个正式版。Neovim 原生 Lua 重写；Windows 用 FFI 直接调 `PostMessageW`（免 Python），macOS 走 `im-select`；`uintptr_t` 参数 fail-fast；修复 `:IMSwitch 1033` 原始 id 的字符串回归
+- **1.0.0 补丁（`21cb161`，未升版本号）**：修复 `/` / `?` 搜索切换失效（`CmdlineEnter` 改读 `vim.v.event.cmdtype`）；最低版本改为 Neovim 0.10+ 并加启动守卫；插件加载即安装 autocmd、`setup()` 可重复调用；`os` 禁止被覆盖；macOS 的 `im_select` 支持 `~` / `$HOME` 展开；修正 Linux 提示路径
 - 详见 [vim-im-switch](https://github.com/pyman666/vim-im-switch)（Vim 8 通用版，版本线独立）
 
 ## License
