@@ -1,5 +1,7 @@
 # nvim-im-switch.nvim
 
+![version](https://img.shields.io/badge/version-1.0.0-blue)
+
 > 在 Neovim 里进出插入模式时，自动、非阻塞地切换 Windows / macOS 输入法。
 > 按 `Esc` 切到英文，进入插入模式切回中文，退出 Neovim 时恢复中文。
 
@@ -117,6 +119,7 @@ require("im-switch").setup({ on_enter = false })
 :IMSwitch 1033  " Windows: 用 locale id
 :IMSwitch com.apple.keylayout.ABC  " macOS: 用 input source id
 :IMSwitch get   " 查询当前输入法并显示在消息栏
+:IMSwitch version " 查看插件版本
 ```
 
 ## 怎么查自己的 locale id（Windows）
@@ -152,6 +155,11 @@ Windows 用 `WM_INPUTLANGCHANGEREQUEST`，macOS 用 `TISSelectInputSource`；
 - 切换作用于「当前前台 App」，切到 Neovim 之外时 autocmd 不触发（没焦点就没有 InsertLeave）
 - 两个平台都需要两种输入法/输入源都启用（Windows: US Keyboard + 微软拼音；macOS: ABC + 简体拼音）
 - 仅支持 Neovim（Vim 8 用户请用 [vim-im-switch](https://github.com/pyman666/vim-im-switch)）
+
+## 更新记录
+
+- **1.0.0**：首个正式版。Neovim 原生 Lua 重写；Windows 用 FFI 直接调 `PostMessageW`（免 Python），macOS 走 `im-select`；`uintptr_t` 参数 fail-fast；修复 `:IMSwitch 1033` 原始 id 的字符串回归
+- 详见 [vim-im-switch](https://github.com/pyman666/vim-im-switch)（Vim 8 通用版，版本线独立）
 
 ## License
 
