@@ -44,7 +44,7 @@ Windows 端切换靠对前台窗口投递 `WM_INPUTLANGCHANGEREQUEST`，`PostMes
 
 ### 前提
 
-- **Neovim 0.8+**（用了 `vim.uv` / `vim.system`，越新越好）
+- **Neovim 0.10+**（用了 `vim.uv` / `vim.system`，这两个 API 都是 0.10 起才有）
 - **Windows**：无需任何外部依赖（FFI 内置）
 - **macOS**：装 [im-select](https://github.com/daipeihust/im-select)：
 
@@ -70,6 +70,7 @@ curl -Ls https://raw.githubusercontent.com/daipeihust/im-select/master/macOS/out
 ```
 
 默认配置（Windows: US Keyboard + 微软拼音；macOS: ABC + 简体拼音）通常不用改。
+插件加载时会自动安装 autocmd，不必显式 `setup()`；需要覆盖配置时才调用它，重复调用是幂等的。
 
 ### packer.nvim
 
@@ -95,7 +96,7 @@ require("im-switch").setup({
   -- zh = "com.apple.inputmethod.SCIM.ITABC",
 
   -- macOS 下 im-select 的路径（默认 'im-select'，从 PATH 找）
-  -- im_select = vim.fn.expand("$HOME/.local/bin/im-select"),
+  -- im_select = "~/.local/bin/im-select",  -- ~ / $HOME 会自动展开
 
   -- 是否自动切换（默认都开）
   on_enter  = true,  -- 进入插入模式 -> 中文

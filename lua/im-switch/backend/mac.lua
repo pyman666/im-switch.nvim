@@ -14,7 +14,10 @@ local M = {}
 ---@param sync boolean true=等待并返回输出；false=后台异步
 ---@return string|nil output 仅 sync=true 且成功时有值
 local function run(args, sync)
-  local bin = args[1]
+  -- 原版用 expand(g:vim_im_switch_im_select)；这里补回 ~ / $HOME / 环境变量展开，
+  -- 否则 executable("~/.local/bin/im-select") 永远返回 0。
+  local bin = vim.fn.expand(args[1])
+  args[1] = bin
   if vim.fn.executable(bin) ~= 1 then
     vim.notify(
       ("[im-switch] 找不到可执行文件: %s"):format(bin),

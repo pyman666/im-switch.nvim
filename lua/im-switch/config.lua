@@ -5,7 +5,11 @@ local M = {}
 
 -- 平台探测：Neovim 下 os_name 更可靠，退回 vim.fn.has
 local function detect_os()
-  local ok, name = pcall(vim.uv.os_uname)
+  local uv = vim.uv or vim.loop
+  local ok, name = false, nil
+  if uv then
+    ok, name = pcall(uv.os_uname)
+  end
   if ok and name and name.sysname then
     local s = name.sysname:lower()
     if s:find("windows") or s:find("mingw") or s:find("cygwin") then
@@ -67,7 +71,11 @@ M.options = {
 function M.setup(opts)
   opts = opts or {}
   for k, v in pairs(opts) do
-    if M.options[k] ~= nil then
+    if k == "os" then
+      -- os 决定默认 en/zh 的取值和后端选择，不允许 setup 覆盖，
+      -- 否则会出现 os=mac 但 en/zh 还是 Windows 数字 locale id 的错位。
+      vim.notify("[im-switch] os 由运行时探测，不能通过 setup 覆盖", vim.log.levels.WARN)
+    elseif M.options[k] ~= nil then
       M.options[k] = v
     else
       vim.notify(

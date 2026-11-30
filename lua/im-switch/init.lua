@@ -95,7 +95,9 @@ local function setup_autocmds()
       if not config.options.on_search then
         return
       end
-      local cmdtype = ev.data and ev.data.cmdtype or ""
+      -- 内置 CmdlineEnter 的 ev.data 是 nil，cmdtype 在 v:event 里；
+      -- 用错字段会让 in_search 永远为 false，/ 和 ? 搜索切换完全失效。
+      local cmdtype = vim.v.event.cmdtype or ""
       if cmdtype ~= "/" and cmdtype ~= "?" then
         return
       end
@@ -130,11 +132,16 @@ end
 --- 插件入口。重复调用安全（autocmd 用 clear=true 幂等）。
 ---@param opts table|nil
 function M.setup(opts)
+  -- 重建前先清干净旧状态：搜索态不能跨 setup 残留，unsupported OS 分支也会 return，
+  -- 所以在这里统一清组，避免旧 autocmd 留下空转。
+  in_search = false
+  vim.api.nvim_create_augroup("ImSwitch", { clear = true })
+
   config.setup(opts)
 
   if config.options.os == "linux" then
     vim.notify(
-      "[im-switch] 暂未内置 Linux 后端（可参考 backend/linux.lua 自行接 fcitx5/ibus）",
+      "[im-switch] 暂未内置 Linux 后端（可参考 lua/im-switch/backend/ 自行接 fcitx5/ibus）",
       vim.log.levels.WARN
     )
     backend = nil
