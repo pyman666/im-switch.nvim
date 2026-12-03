@@ -83,8 +83,38 @@ local function setup_autocmds()
   vim.api.nvim_create_autocmd("InsertEnter", {
     group = group,
     callback = function()
-      if config.options.on_enter then
+      if not config.options.on_enter then
+        return
+      end
+      -- 普通编辑切中文。注意：Terminal Mode 不触发 InsertEnter（那是 t 模式，
+      -- 走下面的 TermEnter/TermLeave），所以这里的 terminal 分支基本不命中，保留仅为兜底。
+      if vim.bo.buftype == "terminal" then
+        switch("en")
+      else
         switch("zh")
+      end
+    end,
+  })
+
+  -- Terminal Mode（含 agent-buffer 的 Agent 输入框、:terminal）：进入/离开都要切英文。
+  -- 关键：Terminal Mode 是 t 模式，进出分别触发 TermEnter/TermLeave，**不触发**
+  -- InsertEnter/InsertLeave——所以只挂 insert 事件时，在 Agent 输入框里 im-switch 完全不动作。
+  -- 进终端：输入的是命令/代码，须英文（否则中文候选词吃击键）。
+  -- 出终端（Esc→Normal）：normal 键位须英文（底线 #1）。
+  vim.api.nvim_create_autocmd("TermEnter", {
+    group = group,
+    callback = function()
+      if config.options.on_enter then
+        switch("en")
+      end
+    end,
+  })
+
+  vim.api.nvim_create_autocmd("TermLeave", {
+    group = group,
+    callback = function()
+      if config.options.on_leave then
+        switch("en")
       end
     end,
   })
