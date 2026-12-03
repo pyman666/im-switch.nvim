@@ -168,7 +168,7 @@ end
 function M.command(target)
   if target:lower() == "version" then
     vim.notify(
-      ("[im-switch] nvim-im-switch.nvim v%s"):format(M._VERSION),
+      ("[im-switch] im-switch.nvim v%s"):format(M._VERSION),
       vim.log.levels.INFO
     )
     return

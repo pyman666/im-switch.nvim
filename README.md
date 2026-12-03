@@ -1,16 +1,16 @@
-# nvim-im-switch.nvim
+# im-switch.nvim
 
 ![version](https://img.shields.io/badge/version-1.0.0-blue)
 
 > 在 Neovim 里进出插入模式时，自动、非阻塞地切换 Windows / macOS 输入法。
 > 按 `Esc` 切到英文，进入插入模式切回中文，退出 Neovim 时恢复中文。
 
-这是 [vim-im-switch](https://github.com/pyman666/vim-im-switch) 的 **Neovim 原生 Lua 版**：
+这是 [im-switch.vim](https://github.com/pyman666/im-switch.vim) 的 **Neovim 原生 Lua 版**：
 Windows 端不再依赖 Python——改用 **Lua FFI 直接调 `user32`**，在进程内瞬发切换。
 
-## 与 vim-im-switch 的区别
+## 与 im-switch.vim 的区别
 
-| | vim-im-switch | nvim-im-switch.nvim |
+| | im-switch.vim | im-switch.nvim |
 | --- | --- | --- |
 | 语言 | Vimscript + Python | 纯 Lua |
 | Windows 后端 | `python` 子进程 + ctypes | **Lua FFI 直接调 `PostMessageW`** |
@@ -62,7 +62,7 @@ curl -Ls https://raw.githubusercontent.com/daipeihust/im-select/master/macOS/out
 
 ```lua
 {
-  "pyman666/nvim-im-switch.nvim",
+  "pyman666/im-switch.nvim",
   config = function()
     require("im-switch").setup({})
   end,
@@ -76,7 +76,7 @@ curl -Ls https://raw.githubusercontent.com/daipeihust/im-select/master/macOS/out
 
 ```lua
 use {
-  "pyman666/nvim-im-switch.nvim",
+  "pyman666/im-switch.nvim",
   config = function() require("im-switch").setup({}) end,
 }
 ```
@@ -157,13 +157,13 @@ Windows 用 `WM_INPUTLANGCHANGEREQUEST`，macOS 用 `TISSelectInputSource`；
 - 只内置 Windows / macOS；Linux 下插件会**静默禁用**（不注册 `:IMSwitch`、不装 autocmd、也不弹提示），可参考 `lua/im-switch/backend/` 自行接 `fcitx5` / `ibus`（同样的非阻塞思路）
 - 切换作用于「当前前台 App」，切到 Neovim 之外时 autocmd 不触发（没焦点就没有 InsertLeave）
 - 两个平台都需要两种输入法/输入源都启用（Windows: US Keyboard + 微软拼音；macOS: ABC + 简体拼音）
-- 仅支持 Neovim（Vim 8 用户请用 [vim-im-switch](https://github.com/pyman666/vim-im-switch)）
+- 仅支持 Neovim（Vim 8 用户请用 [im-switch.vim](https://github.com/pyman666/im-switch.vim)）
 
 ## 更新记录
 
 - **1.0.0**：首个正式版。Neovim 原生 Lua 重写；Windows 用 FFI 直接调 `PostMessageW`（免 Python），macOS 走 `im-select`；`uintptr_t` 参数 fail-fast；修复 `:IMSwitch 1033` 原始 id 的字符串回归
 - **1.0.0 补丁（`21cb161`，未升版本号）**：修复 `/` / `?` 搜索切换失效（`CmdlineEnter` 改读 `vim.v.event.cmdtype`）；最低版本改为 Neovim 0.10+ 并加启动守卫；插件加载即安装 autocmd、`setup()` 可重复调用；`os` 禁止被覆盖；macOS 的 `im_select` 支持 `~` / `$HOME` 展开；修正 Linux 提示路径
-- 详见 [vim-im-switch](https://github.com/pyman666/vim-im-switch)（Vim 8 通用版，版本线独立）
+- 详见 [im-switch.vim](https://github.com/pyman666/im-switch.vim)（Vim 8 通用版，版本线独立）
 
 ## License
 
