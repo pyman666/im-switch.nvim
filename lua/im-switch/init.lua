@@ -96,16 +96,21 @@ local function setup_autocmds()
     end,
   })
 
-  -- Terminal Mode（含 agent-buffer 的 Agent 输入框、:terminal）：进入/离开都要切英文。
-  -- 关键：Terminal Mode 是 t 模式，进出分别触发 TermEnter/TermLeave，**不触发**
-  -- InsertEnter/InsertLeave——所以只挂 insert 事件时，在 Agent 输入框里 im-switch 完全不动作。
-  -- 进终端：输入的是命令/代码，须英文（否则中文候选词吃击键）。
-  -- 出终端（Esc→Normal）：normal 键位须英文（底线 #1）。
+  -- Terminal Mode：进出分别触发 TermEnter/TermLeave（t 模式不触发 InsertEnter/InsertLeave）。
+  -- 关键区分两种终端：
+  --   1. agent-buffer 的聊天框（vim.b.agent_buffer 有值）＝自然语言对话，常打中文 → 切「中文」。
+  --   2. 普通终端 :terminal ＝ shell 命令 → 切「英文」。
+  -- 出终端（Esc→Normal）：一律切英文（底线 #1，normal 键位不能被中文候选词吃掉）。
   vim.api.nvim_create_autocmd("TermEnter", {
     group = group,
     callback = function()
-      if config.options.on_enter then
-        switch("en")
+      if not config.options.on_enter then
+        return
+      end
+      if vim.b.agent_buffer then
+        switch("zh")  -- agent 聊天框＝自然语言对话
+      else
+        switch("en")  -- 普通终端＝shell 命令
       end
     end,
   })
