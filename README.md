@@ -2,15 +2,15 @@
 
 [中文说明](./README.zh-CN.md)
 
-![version](https://img.shields.io/badge/version-1.0.0-blue)
+![version](https://img.shields.io/badge/version-1.1.0-blue)
 
 > Automatically and non-blockingly switch the Windows / macOS input method as you enter and leave
 > Insert mode in Neovim. `Esc` switches to English; entering Insert mode switches back to your CJK
 > input method; the original input method is restored when Neovim exits.
 
 A **native Neovim Lua port** of [im-switch.vim](https://github.com/pyman666/im-switch.vim).
-On Windows it no longer depends on Python — it calls `user32` directly through **Lua FFI**, switching
-in-process with effectively zero latency.
+It depends on neither Python nor `im-select`: on both Windows and macOS it switches through **Lua FFI
+in-process**, with effectively zero latency.
 
 ## How it differs from im-switch.vim
 
@@ -19,27 +19,28 @@ in-process with effectively zero latency.
 | Language | Vimscript + Python | Pure Lua |
 | Windows backend | `python` subprocess + ctypes | **Lua FFI calls `PostMessageW` directly** |
 | Windows dependency | Python 3 | **None** (Neovim ships FFI) |
-| macOS backend | `im-select` CLI | `im-select` CLI (same) |
-| Switch overhead | ~60ms script startup | ~0ms FFI call |
+| macOS backend | `im-select` CLI | **Lua FFI calls `TISSelectInputSource` directly** |
+| macOS dependency | `im-select` binary | **None** |
+| Switch overhead | ~60ms script startup, plus a process spawn per switch | ~0ms in-process FFI call |
 
-Both share the same design baseline and input-method switching principle; only the Python layer is
-replaced with in-process FFI.
+Both share the same design baseline and input-method switching principle; only the subprocess layer
+(Python on Windows, `im-select` on macOS) is replaced with in-process FFI.
 
 ## Why it's faster / dependency-free
 
 On Windows the switch posts `WM_INPUTLANGCHANGEREQUEST` to the foreground window. `PostMessageW` is
-itself instantaneous (~0ms) and non-blocking. The original spawns a Python subprocess to send that
-message (~60ms startup); this plugin uses Neovim's Lua FFI to **call `PostMessageW` in-process**,
-removing the subprocess overhead and the Python requirement.
+itself instantaneous (~0ms) and non-blocking; the original spawns a Python subprocess to send that
+message (~60ms startup). On macOS the switch calls `TISSelectInputSource` — exactly what `im-select`
+does internally, minus the process spawn (the original shells out to the `im-select` binary on every
+switch). This plugin does both **in-process through Neovim's built-in Lua FFI**, so there is no
+subprocess overhead and nothing extra to install.
 
 ## Design baseline (two non-negotiables)
 
 1. **After `Esc` the input method must be English** — normal-mode keys like `h/j/k/l`, `w`, `f` must
    not be swallowed by CJK candidate windows.
-2. **Neovim never stalls** — regular switches take the non-blocking path (instant FFI / background
-   `vim.system`), never synchronously waiting on the IME. The one exception is on exit: macOS runs a
-   single synchronous `im-select` so the input method is switched back before the process ends
-   (Windows still uses the instantaneous FFI post).
+2. **Neovim never stalls** — every switch is a non-blocking, in-process FFI call (Windows:
+   `PostMessageW`; macOS: `TISSelectInputSource`). Nothing is spawned and nothing waits on the IME.
 
 ## Behavior
 
@@ -53,19 +54,10 @@ removing the subprocess overhead and the Python requirement.
 
 ### Prerequisites
 
-- **Neovim 0.10+** (uses `vim.uv` / `vim.system`, both available since 0.10)
+- **Neovim 0.10+** (uses `vim.uv`)
 - **Windows**: no external dependencies (FFI is built in)
-- **macOS**: install [im-select](https://github.com/daipeihust/im-select):
-
-```sh
-# Homebrew
-brew tap daipeihust/tap && brew install im-select
-
-# Or download a prebuilt binary (Intel Mac)
-curl -Ls https://raw.githubusercontent.com/daipeihust/im-select/master/macOS/out/intel/im-select \
-  -o "$HOME/.local/bin/im-select" && chmod +x "$HOME/.local/bin/im-select"
-# On Apple Silicon replace intel above with apple
-```
+- **macOS**: no external dependencies either — the TIS API is reached through FFI, so `im-select` is
+  no longer needed
 
 ### lazy.nvim (recommended)
 
@@ -106,8 +98,8 @@ require("im-switch").setup({
   -- en = "com.apple.keylayout.ABC",
   -- zh = "com.apple.inputmethod.SCIM.ITABC",
 
-  -- Path to im-select on macOS (default 'im-select', resolved from PATH)
-  -- im_select = "~/.local/bin/im-select",  -- ~ / $HOME are expanded
+  -- `im_select` is deprecated since 1.1.0 (macOS uses built-in FFI now).
+  -- The key is still accepted so old configs don't warn, but the value is ignored.
 
   -- Whether to auto-switch (all on by default)
   on_enter  = true,  -- entering Insert mode -> CJK
@@ -134,24 +126,25 @@ require("im-switch").setup({ on_enter = false })
 :IMSwitch version " show the plugin version
 ```
 
-## Finding your locale id (Windows)
+## Finding your input method id
 
 The plugin can do this for you — switch to the input method you want to identify and run
-`:IMSwitch get`; the message area shows the current locale id. Common values: `1033` = US Keyboard
-(English), `2052` = Microsoft Pinyin (Simplified Chinese).
+`:IMSwitch get`; the message area shows the current id. Common values: `1033` = US Keyboard
+(English), `2052` = Microsoft Pinyin (Simplified Chinese) on Windows; `com.apple.keylayout.ABC` /
+`com.apple.inputmethod.SCIM.ITABC` on macOS.
 
 ## How it works
 
 ```
 InsertLeave / InsertEnter (Neovim autocmd)
         │
-        ▼  Regular: non-blocking dispatch (instant FFI / background vim.system)
-   ┌────────────────────────┬──────────────────────────┐
-   │ Windows                │ macOS                    │
-   │ Lua FFI -> user32      │ im-select <input-source> │
-   │ PostMessageW           │ TISSelectInputSource     │
-   │ WM_INPUTLANGCHANGEREQUEST│ switch the current App's input source │
-   └────────────────────────┴──────────────────────────┘
+        ▼  Non-blocking: in-process FFI call
+   ┌──────────────────────────┬────────────────────────────────────────┐
+   │ Windows                  │ macOS                                  │
+   │ Lua FFI -> user32        │ Lua FFI -> Carbon/HIToolbox            │
+   │ PostMessageW             │ TISSelectInputSource                   │
+   │ WM_INPUTLANGCHANGEREQUEST│ select the current App's input source  │
+   └──────────────────────────┴────────────────────────────────────────┘
         │
         ▼
    Input method switched (Neovim never blocks)
@@ -162,9 +155,10 @@ IME's internal mode. Windows uses `WM_INPUTLANGCHANGEREQUEST`, macOS uses `TISSe
 The "switch mode" route (`IMC_SETCONVERSIONMODE` / simulated toggle keys) is slow and unreliable, so
 neither uses it.
 
-> The exit exception: on `VimLeavePre` macOS runs a synchronous `im-select` (`vim.fn.system`) to
-> switch back to CJK before the process ends; Windows still uses the instantaneous FFI post and does
-> not wait for the IME.
+> On macOS the plugin enumerates the enabled input sources, matches
+> `kTISPropertyInputSourceID` against your `en`/`zh` id, and selects it — the same API `im-select`
+> wraps, called directly from Neovim. If the id isn't enabled, the switch is a no-op; `:IMSwitch get`
+> shows what is currently selected.
 
 ## Known limitations
 
@@ -183,6 +177,11 @@ neither uses it.
 
 ## Changelog
 
+- **1.1.0**: macOS backend rewritten with FFI (Carbon/HIToolbox `TISSelectInputSource`), so
+  `im-select` is no longer required — the plugin is now dependency-free on both platforms. New
+  lazy-loaded backend that degrades gracefully if the framework can't be loaded. `:IMSwitch <id>`
+  now warns when the id isn't found. The `im_select` option is deprecated and ignored (kept so old
+  configs don't warn). `:IMSwitch get` also works on macOS.
 - **1.0.0**: first stable release. Native Neovim Lua rewrite; Windows calls `PostMessageW` via FFI
   (no Python), macOS uses `im-select`; `uintptr_t` argument fails fast; fixed a string regression
   when `:IMSwitch 1033` is given a raw id.

@@ -6,7 +6,7 @@
 -- 0.8/0.9 下 vim.uv 是 nil，pcall(vim.uv.os_uname) 会在 pcall 外就报错；
 -- 这里先挡一道，给出可读提示而不是启动时的 E5113。
 if vim.fn.has("nvim-0.10") ~= 1 then
-  vim.notify("[im-switch] 需要 Neovim 0.10+（vim.system / vim.uv）", vim.log.levels.ERROR)
+  vim.notify("[im-switch] 需要 Neovim 0.10+（vim.uv）", vim.log.levels.ERROR)
   return
 end
 

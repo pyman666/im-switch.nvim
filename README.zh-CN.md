@@ -2,13 +2,13 @@
 
 [English](./README.md)
 
-![version](https://img.shields.io/badge/version-1.0.0-blue)
+![version](https://img.shields.io/badge/version-1.1.0-blue)
 
 > 在 Neovim 里进出插入模式时，自动、非阻塞地切换 Windows / macOS 输入法。
 > 按 `Esc` 切到英文，进入插入模式切回中文，退出 Neovim 时恢复中文。
 
 这是 [im-switch.vim](https://github.com/pyman666/im-switch.vim) 的 **Neovim 原生 Lua 版**：
-Windows 端不再依赖 Python——改用 **Lua FFI 直接调 `user32`**，在进程内瞬发切换。
+既不依赖 Python 也不再依赖 `im-select`——Windows 和 macOS 都改用 **Lua FFI 在进程内直接切换**。
 
 ## 与 im-switch.vim 的区别
 
@@ -17,22 +17,26 @@ Windows 端不再依赖 Python——改用 **Lua FFI 直接调 `user32`**，在�
 | 语言 | Vimscript + Python | 纯 Lua |
 | Windows 后端 | `python` 子进程 + ctypes | **Lua FFI 直接调 `PostMessageW`** |
 | Windows 依赖 | Python 3 | **无**（Neovim 自带 FFI） |
-| macOS 后端 | `im-select` CLI | `im-select` CLI（相同） |
-| 切换开销 | 脚本启动 ~60ms | FFI 调用 ~0ms |
+| macOS 后端 | `im-select` CLI | **Lua FFI 直接调 `TISSelectInputSource`** |
+| macOS 依赖 | `im-select` 二进制 | **无** |
+| 切换开销 | 脚本启动 ~60ms，且每次切换再 spawn 一次 | 进程内 FFI 调用 ~0ms |
 
-两者共用同一套设计底线和输入法切换原理，只是把 Python 那层换成了进程内 FFI。
+两者共用同一套设计底线和输入法切换原理，只是把子进程那层（Windows 的 Python、macOS 的
+`im-select`）换成了进程内 FFI。
 
 ## 为什么更快 / 免依赖
 
 Windows 端切换靠对前台窗口投递 `WM_INPUTLANGCHANGEREQUEST`，`PostMessageW` 本身
-瞬发（~0ms）且非阻塞。原版要起一个 Python 子进程去发这条消息（启动 ~60ms）；
-本插件用 Neovim 的 Lua FFI **在 Neovim 进程内直接调** `PostMessageW`，
-省掉子进程启动开销，也不再需要装 Python。
+瞬发（~0ms）且非阻塞；原版要起一个 Python 子进程去发这条消息（启动 ~60ms）。
+macOS 端调用 `TISSelectInputSource`——`im-select` 内部做的就是这件事，但原版每次切换都要
+spawn 一个 `im-select` 二进制再等它退出。本插件把两个平台都改成 **Neovim 自带的 Lua FFI
+在进程内直接调用**，省掉子进程开销，也不再需要装 Python 或 `im-select`。
 
 ## 设计底线（两条不可妥协）
 
 1. **按 `Esc` 之后必须是英文输入法**——normal 模式的 `h/j/k/l`、`w`、`f` 等键位不能被中文候选词吃掉。
-2. **Neovim 全程不卡顿**——常规切换走非阻塞路径（FFI 瞬发 / `vim.system` 后台），不同步等 IME 响应；唯一例外是退出 Neovim 时 macOS 会同步执行一次 `im-select`，确保输入法在进程结束前切回（Windows 仍是瞬发 FFI 投递）。
+2. **Neovim 全程不卡顿**——所有切换都是进程内非阻塞 FFI 调用（Windows `PostMessageW`，
+   macOS `TISSelectInputSource`），不起子进程、不同步等 IME 响应。
 
 ## 效果
 
@@ -46,19 +50,9 @@ Windows 端切换靠对前台窗口投递 `WM_INPUTLANGCHANGEREQUEST`，`PostMes
 
 ### 前提
 
-- **Neovim 0.10+**（用了 `vim.uv` / `vim.system`，这两个 API 都是 0.10 起才有）
+- **Neovim 0.10+**（用了 `vim.uv`）
 - **Windows**：无需任何外部依赖（FFI 内置）
-- **macOS**：装 [im-select](https://github.com/daipeihust/im-select)：
-
-```sh
-# Homebrew
-brew tap daipeihust/tap && brew install im-select
-
-# 或直接下载预编译二进制（Intel Mac）
-curl -Ls https://raw.githubusercontent.com/daipeihust/im-select/master/macOS/out/intel/im-select \
-  -o "$HOME/.local/bin/im-select" && chmod +x "$HOME/.local/bin/im-select"
-# Apple Silicon 把上面的 intel 换成 apple
-```
+- **macOS**：同样无需外部依赖——TIS API 直接走 FFI，**不用再装 `im-select`**
 
 ### lazy.nvim（推荐）
 
@@ -97,8 +91,8 @@ require("im-switch").setup({
   -- en = "com.apple.keylayout.ABC",
   -- zh = "com.apple.inputmethod.SCIM.ITABC",
 
-  -- macOS 下 im-select 的路径（默认 'im-select'，从 PATH 找）
-  -- im_select = "~/.local/bin/im-select",  -- ~ / $HOME 会自动展开
+  -- `im_select` 自 1.1.0 起废弃（macOS 改用内置 FFI）。
+  -- 保留该键只为让老配置不报「未知配置项」，值会被忽略。
 
   -- 是否自动切换（默认都开）
   on_enter  = true,  -- 进入插入模式 -> 中文
@@ -125,23 +119,24 @@ require("im-switch").setup({ on_enter = false })
 :IMSwitch version " 查看插件版本
 ```
 
-## 怎么查自己的 locale id（Windows）
+## 怎么查输入法标识
 
-本插件就能查——切到你想要判断的输入法后运行 `:IMSwitch get`，消息栏会显示当前
-locale id。常见值：`1033` = US Keyboard（英文），`2052` = 微软拼音（简体中文）。
+本插件就能查——切到你想要判断的输入法后运行 `:IMSwitch get`，消息栏会显示当前标识。
+常见值：Windows 上 `1033` = US Keyboard（英文）、`2052` = 微软拼音（简体中文）；macOS 上
+`com.apple.keylayout.ABC` / `com.apple.inputmethod.SCIM.ITABC`。
 
 ## 工作原理
 
 ```
 InsertLeave / InsertEnter (Neovim autocmd)
         │
-        ▼  常规：非阻塞调度（FFI 瞬发 / vim.system 后台）
-   ┌────────────────────────┬──────────────────────────┐
-   │ Windows                │ macOS                    │
-   │ Lua FFI -> user32      │ im-select <input-source> │
-   │ PostMessageW           │ TISSelectInputSource     │
-   │ WM_INPUTLANGCHANGEREQUEST│ 切换当前 App 的输入源   │
-   └────────────────────────┴──────────────────────────┘
+        ▼  非阻塞：进程内 FFI 调用
+   ┌──────────────────────────┬────────────────────────────────────────┐
+   │ Windows                  │ macOS                                  │
+   │ Lua FFI -> user32        │ Lua FFI -> Carbon/HIToolbox            │
+   │ PostMessageW             │ TISSelectInputSource                   │
+   │ WM_INPUTLANGCHANGEREQUEST│ select the current App's input source  │
+   └──────────────────────────┴────────────────────────────────────────┘
         │
         ▼
    输入法切换完成（Neovim 全程不卡）
@@ -151,7 +146,9 @@ InsertLeave / InsertEnter (Neovim autocmd)
 Windows 用 `WM_INPUTLANGCHANGEREQUEST`，macOS 用 `TISSelectInputSource`；
 「切模式」那条路（`IMC_SETCONVERSIONMODE` / 模拟切换键）慢且不稳，所以都不走。
 
-> 退出时的例外：`VimLeavePre` 上 macOS 走同步 `im-select`（`vim.fn.system`），确保进程结束前切回中文；Windows 仍走瞬发 FFI 投递，不等 IME 响应。
+> macOS 上的做法：枚举「已启用」的输入源，用 `kTISPropertyInputSourceID` 匹配你的 `en`/`zh`
+> 标识后选中它——和 `im-select` 内部是同一套 API，只是直接在 Neovim 进程里调用。
+> 如果标识对应的输入源没启用，切换不会生效；可用 `:IMSwitch get` 看当前选中的是什么。
 
 ## 已知限制
 
@@ -163,6 +160,10 @@ Windows 用 `WM_INPUTLANGCHANGEREQUEST`，macOS 用 `TISSelectInputSource`；
 
 ## 更新记录
 
+- **1.1.0**：macOS 后端改用 FFI（Carbon/HIToolbox `TISSelectInputSource`），不再需要
+  `im-select`——两个平台都零外部依赖。后端改为懒加载，框架加载失败时只告警一次并优雅降级；
+  `:IMSwitch <id>` 找不到标识时会提示；`im_select` 配置项废弃并被忽略（保留键名只为兼容老配置）；
+  `:IMSwitch get` 在 macOS 上也可用。
 - **1.0.0**：首个正式版。Neovim 原生 Lua 重写；Windows 用 FFI 直接调 `PostMessageW`（免 Python），macOS 走 `im-select`；`uintptr_t` 参数 fail-fast；修复 `:IMSwitch 1033` 原始 id 的字符串回归
 - **1.0.0 补丁（`21cb161`，未升版本号）**：修复 `/` / `?` 搜索切换失效（`CmdlineEnter` 改读 `vim.v.event.cmdtype`）；最低版本改为 Neovim 0.10+ 并加启动守卫；插件加载即安装 autocmd、`setup()` 可重复调用；`os` 禁止被覆盖；macOS 的 `im_select` 支持 `~` / `$HOME` 展开；修正 Linux 提示路径
 - 详见 [im-switch.vim](https://github.com/pyman666/im-switch.vim)（Vim 8 通用版，版本线独立）

@@ -33,7 +33,7 @@ M.os = detect_os()
 
 -- 各平台默认输入法/输入源标识
 -- Windows: locale id（1033 = US Keyboard, 2052 = 微软拼音）——存数字，供 FFI 直接传 uintptr_t
--- macOS:   im-select 的 input source id（字符串）
+-- macOS:   TIS input source id（字符串，如 com.apple.keylayout.ABC）
 -- Linux:   见 backend/linux.lua（fcitx5 / ibus），en/zh 这里给占位
 local DEFAULT_IDS = {
   windows = { en = 1033, zh = 2052 },
@@ -49,7 +49,6 @@ local DEFAULT_IDS = {
 ---@field os string
 ---@field en string
 ---@field zh string
----@field im_select string
 ---@field on_enter boolean
 ---@field on_leave boolean
 ---@field on_search boolean
@@ -58,7 +57,6 @@ M.options = {
   os = M.os,
   en = DEFAULT_IDS[M.os].en,
   zh = DEFAULT_IDS[M.os].zh,
-  im_select = "im-select",
   on_enter = true,
   on_leave = true,
   on_search = true,
@@ -75,6 +73,13 @@ function M.setup(opts)
       -- os 决定默认 en/zh 的取值和后端选择，不允许 setup 覆盖，
       -- 否则会出现 os=mac 但 en/zh 还是 Windows 数字 locale id 的错位。
       vim.notify("[im-switch] os 由运行时探测，不能通过 setup 覆盖", vim.log.levels.WARN)
+    elseif k == "im_select" then
+      -- 1.1.0 起 macOS 改走内置 FFI，不再需要 im-select。
+      -- 保留这一支只为让老配置不报「未知配置项」，值直接忽略。
+      vim.notify(
+        "[im-switch] im_select 已废弃（macOS 改用内置 FFI），该配置被忽略",
+        vim.log.levels.WARN
+      )
     elseif M.options[k] ~= nil then
       M.options[k] = v
     else

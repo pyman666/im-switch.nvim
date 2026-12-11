@@ -1,8 +1,8 @@
 -- im-switch.init - 核心调度逻辑
 --
 -- Windows: Lua FFI 直接 PostMessageW 切输入法（免 Python）
--- macOS:   im-select CLI 切输入源
--- 两条路径都非阻塞，Neovim 全程不等待。
+-- macOS:   Lua FFI 直接 TISSelectInputSource 切输入源（免 im-select）
+-- 两条路径都在进程内、非阻塞，Neovim 全程不等待。
 --
 -- 设计底线（同原版两条，不可妥协）：
 --   1. 按 Esc 之后必须是英文输入法——normal 模式键位不能被中文候选词吃掉
@@ -10,7 +10,7 @@
 
 local M = {}
 
-M._VERSION = "1.0.0"
+M._VERSION = "1.1.0"
 
 local config = require("im-switch.config")
 
@@ -27,14 +27,15 @@ local function load_backend()
 end
 
 --- 切换输入法。target 可以是 en/zh 别名或平台原始标识。
---- 默认非阻塞（异步）；Windows 走 FFI 本就瞬发，mac 走后台 job。
+--- 两个平台都在进程内 FFI 瞬发。
 ---@param target string
+---@return boolean 成功投递/选中返回 true
 local function switch(target)
   if not backend then
-    return
+    return false
   end
   local id = config.resolve(target)
-  backend.switch(id)
+  return backend.switch(id)
 end
 
 --- 查询当前输入法（同步），返回可读字符串；失败返回 nil。
@@ -47,18 +48,18 @@ local function get_current()
 end
 
 --- 同步切回（退出时用，确保 Neovim 结束前生效）。
---- Windows FFI 瞬发本就同步；mac 走同步 im-select。
+--- 两个平台都是进程内 FFI 同步调用。
 ---@param target string
+---@return boolean
 local function switch_sync(target)
   if not backend then
-    return
+    return false
   end
   local id = config.resolve(target)
   if backend.switch_sync then
-    backend.switch_sync(id)
-  else
-    backend.switch(id)
+    return backend.switch_sync(id)
   end
+  return backend.switch(id)
 end
 
 --- 搜索命令行状态机。
@@ -152,8 +153,7 @@ local function setup_autocmds()
     end,
   })
 
-  -- 退出时切回中文。Windows 的 FFI PostMessageW 瞬发、天然同步；
-  -- mac 走同步 im-select，确保命令在 Neovim 结束前跑完。
+  -- 退出时切回中文。两个平台都是进程内 FFI 调用，天然同步、瞬发。
   vim.api.nvim_create_autocmd("VimLeavePre", {
     group = group,
     callback = function()
@@ -220,7 +220,14 @@ function M.command(target)
     )
     return
   end
-  switch(target)
+  if not switch(target) then
+    vim.notify(
+      ("[im-switch] 切换失败：找不到输入法/输入源 %s（先用 :IMSwitch get 查当前标识）"):format(
+        target
+      ),
+      vim.log.levels.WARN
+    )
+  end
 end
 
 --- 命令行补全
