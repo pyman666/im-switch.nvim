@@ -75,11 +75,9 @@ function M.setup(opts)
       vim.notify("[im-switch] os 由运行时探测，不能通过 setup 覆盖", vim.log.levels.WARN)
     elseif k == "im_select" then
       -- 1.1.0 起 macOS 改走内置 FFI，不再需要 im-select。
-      -- 保留这一支只为让老配置不报「未知配置项」，值直接忽略。
-      vim.notify(
-        "[im-switch] im_select 已废弃（macOS 改用内置 FFI），该配置被忽略",
-        vim.log.levels.WARN
-      )
+      -- 这里静默忽略：保留键名是为了让老配置既不会报「未知配置项」，
+      -- 也不会每次启动都弹一条「已废弃」告警（值本来就无处可用）。
+      -- 需要覆盖输入源请改用 en/zh（见 README）。
     elseif M.options[k] ~= nil then
       M.options[k] = v
     else
